@@ -5,18 +5,26 @@ import telebot
 import os
 
 
+
 # =========================
-# CONFIGURAZIONE SERVER
+# CONFIGURAZIONE FLASK
 # =========================
 
 app = Flask(__name__)
 
-CORS(app)
+CORS(
+    app,
+    resources={
+        r"/*": {
+            "origins": "*"
+        }
+    }
+)
 
 
 
 # =========================
-# TELEGRAM
+# TELEGRAM BOT
 # =========================
 
 TOKEN = os.environ.get("TOKEN_BOT")
@@ -24,12 +32,10 @@ TOKEN = os.environ.get("TOKEN_BOT")
 CHAT_ID = os.environ.get("CHAT_ID")
 
 
+
 if TOKEN:
-
     bot = telebot.TeleBot(TOKEN)
-
 else:
-
     bot = None
 
 
@@ -40,10 +46,11 @@ else:
 # DATABASE
 # =========================
 
-
 def crea_database():
 
-    conn = sqlite3.connect("prenotazioni.db")
+    conn = sqlite3.connect(
+        "prenotazioni.db"
+    )
 
     cursor = conn.cursor()
 
@@ -78,10 +85,10 @@ crea_database()
 
 
 
-# =========================
-# TEST SERVER
-# =========================
 
+# =========================
+# PAGINA TEST
+# =========================
 
 @app.route("/")
 def home():
@@ -98,40 +105,58 @@ def home():
 # PRENOTAZIONE
 # =========================
 
-
 @app.route("/prenota", methods=["POST"])
 def prenota():
 
     dati = request.json
 
 
-    nome = dati["nome"]
+    try:
 
-    servizio = dati["servizio"]
+        nome = dati["nome"]
 
-    data = dati["data"]
+        servizio = dati["servizio"]
 
-    ora = dati["ora"]
+        data = dati["data"]
+
+        ora = dati["ora"]
+
+
+    except:
+
+        return jsonify({
+
+            "success": False,
+
+            "messaggio":
+            "Dati mancanti"
+
+        })
 
 
 
 
-    conn = sqlite3.connect("prenotazioni.db")
+
+
+    conn = sqlite3.connect(
+        "prenotazioni.db"
+    )
 
     cursor = conn.cursor()
 
 
 
-    # controllo disponibilità
 
+
+    # CONTROLLO ORARIO OCCUPATO
 
     cursor.execute("""
-    
-    SELECT *
 
-    FROM prenotazioni
+        SELECT *
 
-    WHERE data=? AND ora=?
+        FROM prenotazioni
+
+        WHERE data=? AND ora=?
 
     """,
     (
@@ -141,11 +166,11 @@ def prenota():
 
 
 
-    esiste = cursor.fetchone()
+    occupato = cursor.fetchone()
 
 
 
-    if esiste:
+    if occupato:
 
 
         conn.close()
@@ -156,7 +181,7 @@ def prenota():
             "success": False,
 
             "messaggio":
-            "❌ Orario già occupato"
+            "❌ Questo orario è già prenotato"
 
         })
 
@@ -166,16 +191,20 @@ def prenota():
 
 
 
-    # salva prenotazione
-
+    # SALVATAGGIO
 
     cursor.execute("""
-    
-    INSERT INTO prenotazioni
 
-    (nome, servizio, data, ora)
+        INSERT INTO prenotazioni
 
-    VALUES (?,?,?,?)
+        (
+        nome,
+        servizio,
+        data,
+        ora
+        )
+
+        VALUES (?,?,?,?)
 
     """,
     (
@@ -197,11 +226,9 @@ def prenota():
 
 
 
-
     # =========================
     # TELEGRAM
     # =========================
-
 
     messaggio = f"""
 
@@ -240,13 +267,27 @@ def prenota():
             )
 
 
+            print(
+                "✅ Messaggio Telegram inviato"
+            )
+
+
         except Exception as errore:
 
 
             print(
-                "Errore Telegram:",
+                "❌ Errore Telegram:",
                 errore
             )
+
+
+    else:
+
+        print(
+            "⚠️ Telegram non configurato"
+        )
+
+
 
 
 
@@ -268,39 +309,44 @@ def prenota():
 
 
 
+
 # =========================
 # LISTA PRENOTAZIONI
 # =========================
-
 
 @app.route("/prenotazioni")
 def lista_prenotazioni():
 
 
-    conn = sqlite3.connect("prenotazioni.db")
+    conn = sqlite3.connect(
+        "prenotazioni.db"
+    )
 
     cursor = conn.cursor()
 
 
 
     cursor.execute("""
-    SELECT *
 
-    FROM prenotazioni
+        SELECT *
 
-    ORDER BY data, ora
+        FROM prenotazioni
+
+        ORDER BY data, ora
+
     """)
 
 
 
-    risultati = cursor.fetchall()
+    dati = cursor.fetchall()
 
 
     conn.close()
 
 
 
-    return jsonify(risultati)
+    return jsonify(dati)
+
 
 
 
@@ -309,11 +355,15 @@ def lista_prenotazioni():
 
 
 # =========================
-# AVVIO
+# AVVIO SERVER
 # =========================
-
 
 if __name__ == "__main__":
+
+
+    print(
+        "💈 Kingiale Barber Server Online 🐗👑"
+    )
 
 
     port = int(
@@ -321,11 +371,6 @@ if __name__ == "__main__":
             "PORT",
             5000
         )
-    )
-
-
-    print(
-        "💈 Kingiale Barber Server Online 🐗👑"
     )
 
 
