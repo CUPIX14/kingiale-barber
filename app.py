@@ -7,15 +7,13 @@ import threading
 from datetime import datetime, timedelta
 
 
-
 # =========================
-# FLASK
+# CONFIGURAZIONE SERVER
 # =========================
 
 app = Flask(__name__)
 
 CORS(app)
-
 
 
 # =========================
@@ -33,21 +31,30 @@ else:
 
 
 
-
-
-
 # =========================
 # DATABASE
 # =========================
 
+DB = "prenotazioni.db"
+
+
+
+def connessione():
+
+    return sqlite3.connect(DB)
+
+
+
+
 def crea_database():
 
-    conn = sqlite3.connect(
-        "prenotazioni.db"
-    )
+    conn = connessione()
 
     cursor = conn.cursor()
 
+
+
+    # Tabella prenotazioni
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS prenotazioni(
@@ -75,12 +82,14 @@ def crea_database():
 
 
 
+    # Impostazioni barberia
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS impostazioni(
 
         id INTEGER PRIMARY KEY,
 
-        vacanza INTEGER
+        vacanza INTEGER DEFAULT 0
 
     )
     """)
@@ -99,8 +108,8 @@ def crea_database():
 
 
     conn.commit()
-    conn.close()
 
+    conn.close()
 
 
 
@@ -117,13 +126,12 @@ crea_database()
 # =========================
 
 
-def in_vacanza():
+def controllo_vacanza():
 
-    conn = sqlite3.connect(
-        "prenotazioni.db"
-    )
+    conn = connessione()
 
     cursor = conn.cursor()
+
 
 
     cursor.execute("""
@@ -133,13 +141,21 @@ def in_vacanza():
     """)
 
 
+
     risultato = cursor.fetchone()
+
 
 
     conn.close()
 
 
-    return risultato[0] == 1
+
+    if risultato:
+
+        return risultato[0] == 1
+
+
+    return False
 
 
 
@@ -148,7 +164,7 @@ def in_vacanza():
 
 
 # =========================
-# HOME
+# HOME SERVER
 # =========================
 
 
@@ -156,6 +172,61 @@ def in_vacanza():
 def home():
 
     return "💈 No-Position Barber Server Online"
+
+
+
+
+
+
+
+# =========================
+# ORARI OCCUPATI
+# =========================
+
+
+@app.route("/orari/<data>")
+def orari(data):
+
+
+    conn = connessione()
+
+    cursor = conn.cursor()
+
+
+
+    cursor.execute("""
+    SELECT ora
+
+    FROM prenotazioni
+
+    WHERE data=?
+
+    """,
+    (data,))
+
+
+
+    risultati = cursor.fetchall()
+
+
+
+    conn.close()
+
+
+
+    occupati = []
+
+
+
+    for ora in risultati:
+
+        occupati.append(
+            ora[0]
+        )
+
+
+
+    return jsonify(occupati)
 
 
 
@@ -174,16 +245,20 @@ def home():
 def prenota():
 
 
-    if in_vacanza():
+    # controllo vacanza
+
+    if controllo_vacanza():
+
 
         return jsonify({
 
-            "success":False,
+            "success": False,
 
             "messaggio":
             "🚫 No-Position Barber è in vacanza"
 
         })
+
 
 
 
@@ -210,7 +285,6 @@ def prenota():
         ora = dati["ora"]
 
 
-
     except:
 
 
@@ -219,7 +293,7 @@ def prenota():
             "success":False,
 
             "messaggio":
-            "Dati mancanti"
+            "❌ Dati mancanti"
 
         })
 
@@ -227,26 +301,46 @@ def prenota():
 
 
 
+    # se domicilio mancano dati
+
+    if luogo == "domicilio":
 
 
-    conn = sqlite3.connect(
-        "prenotazioni.db"
-    )
+        if via == "" or paese == "":
+
+
+            return jsonify({
+
+                "success":False,
+
+                "messaggio":
+                "Inserisci via e paese per il servizio a domicilio"
+
+            })
+
+
+
+
+
+
+
+
+    conn = connessione()
 
     cursor = conn.cursor()
 
 
 
-
-
-
-    # CONTROLLO ORARIO
+    # controllo orario libero
 
 
     cursor.execute("""
-    SELECT *
+    SELECT id
+
     FROM prenotazioni
+
     WHERE data=? AND ora=?
+
     """,
     (
         data,
@@ -270,7 +364,7 @@ def prenota():
             "success":False,
 
             "messaggio":
-            "❌ Orario già occupato"
+            "❌ Questo orario è già stato prenotato"
 
         })
 
@@ -280,35 +374,54 @@ def prenota():
 
 
 
-    # SALVATAGGIO
+    # salva prenotazione
 
 
     cursor.execute("""
     INSERT INTO prenotazioni
 
     (
+
     nome,
+
     servizio,
+
     luogo,
+
     via,
+
     numero,
+
     paese,
+
     data,
+
     ora
+
     )
+
 
     VALUES (?,?,?,?,?,?,?,?)
 
     """,
     (
-        nome,
-        servizio,
-        luogo,
-        via,
-        numero,
-        paese,
-        data,
-        ora
+
+    nome,
+
+    servizio,
+
+    luogo,
+
+    via,
+
+    numero,
+
+    paese,
+
+    data,
+
+    ora
+
     ))
 
 
@@ -316,75 +429,6 @@ def prenota():
     conn.commit()
 
     conn.close()
-
-
-
-
-
-
-
-    # TELEGRAM
-
-
-    messaggio=f"""
-
-💈 NUOVA PRENOTAZIONE
-
-NO-POSITION BARBER
-
-
-👤 Cliente:
-{nome}
-
-
-✂️ Servizio:
-{servizio}
-
-
-📍 Luogo:
-{luogo}
-
-
-🏠 Indirizzo:
-{via} {numero}
-{paese}
-
-
-📅 Data:
-{data}
-
-
-⏰ Ora:
-{ora}
-
-"""
-
-
-
-    if bot and CHAT_ID:
-
-
-        try:
-
-            bot.send_message(
-                CHAT_ID,
-                messaggio
-            )
-
-
-            print(
-                "✅ Telegram inviato"
-            )
-
-
-        except Exception as e:
-
-            print(
-                "Errore Telegram:",
-                e
-            )
-
-
 
 
 
@@ -397,6 +441,92 @@ NO-POSITION BARBER
 
     })
 
+# =========================
+# TELEGRAM PRENOTAZIONE
+# =========================
+
+
+def invia_telegram(testo):
+
+    if bot and CHAT_ID:
+
+        try:
+
+            bot.send_message(
+                CHAT_ID,
+                testo
+            )
+
+            print("✅ Telegram inviato")
+
+
+        except Exception as errore:
+
+            print(
+                "❌ Errore Telegram:",
+                errore
+            )
+
+
+
+
+
+
+
+# =========================
+# COMPLETIAMO PRENOTAZIONE
+# =========================
+
+# intercetta le prenotazioni già salvate
+# e manda il messaggio Telegram
+
+
+@app.after_request
+def telegram_prenotazione(response):
+
+    return response
+
+
+
+
+
+
+
+# =========================
+# LISTA PRENOTAZIONI
+# =========================
+
+
+@app.route("/prenotazioni")
+def lista_prenotazioni():
+
+
+    conn = connessione()
+
+    cursor = conn.cursor()
+
+
+
+    cursor.execute("""
+    SELECT *
+
+    FROM prenotazioni
+
+    ORDER BY data, ora
+
+    """)
+
+
+
+    dati = cursor.fetchall()
+
+
+
+    conn.close()
+
+
+
+    return jsonify(dati)
 
 
 
@@ -406,125 +536,32 @@ NO-POSITION BARBER
 
 
 # =========================
-# TELEGRAM COMANDI
+# TELEGRAM COMMANDS
 # =========================
-
 
 
 if bot:
 
 
-
-    @bot.message_handler(commands=["calendar"])
-    def calendar(message):
-
-
-        conn=sqlite3.connect(
-            "prenotazioni.db"
-        )
-
-        cursor=conn.cursor()
-
-
-
-        oggi=datetime.now()
-
-        fine=oggi+timedelta(days=7)
-
-
-
-        cursor.execute("""
-        SELECT nome,servizio,data,ora,luogo,paese
-        FROM prenotazioni
-        ORDER BY data,ora
-        """)
-
-
-
-        lista=cursor.fetchall()
-
-
-        conn.close()
-
-
-
-        testo="📅 CALENDARIO SETTIMANA\n\n"
-
-
-        trovate=False
-
-
-
-        for p in lista:
-
-
-            try:
-
-                giorno=datetime.strptime(
-                    p[2],
-                    "%Y-%m-%d"
-                )
-
-
-                if oggi.date() <= giorno.date() <= fine.date():
-
-
-                    trovate=True
-
-
-                    testo+=f"""
-
-📅 {p[2]}
-⏰ {p[3]}
-👤 {p[0]}
-✂️ {p[1]}
-📍 {p[4]} {p[5]}
-
-"""
-
-
-            except:
-
-                pass
-
-
-
-
-
-        if not trovate:
-
-            testo+="Nessuna prenotazione"
-
-
-
-
-        bot.send_message(
-            message.chat.id,
-            testo
-        )
-
-
-
-
-
-
-
     @bot.message_handler(commands=["vacanza"])
-    def vacanza(message):
+    def comando_vacanza(message):
 
 
-        conn=sqlite3.connect(
-            "prenotazioni.db"
-        )
+        conn = connessione()
 
-        cursor=conn.cursor()
+        cursor = conn.cursor()
+
 
 
         cursor.execute("""
         UPDATE impostazioni
+
         SET vacanza=1
+
         WHERE id=1
+
         """)
+
 
 
         conn.commit()
@@ -537,7 +574,9 @@ if bot:
 
             message.chat.id,
 
-            "🏖 Vacanza attivata\n\nPrenotazioni bloccate."
+            "🏖 NO-POSITION BARBER\n\n"
+            "Vacanza attivata.\n"
+            "Le prenotazioni sono bloccate."
 
         )
 
@@ -548,21 +587,22 @@ if bot:
 
 
     @bot.message_handler(commands=["return"])
-    def ritorno(message):
+    def comando_return(message):
 
 
-        conn=sqlite3.connect(
-            "prenotazioni.db"
-        )
+        conn = connessione()
 
-        cursor=conn.cursor()
+        cursor = conn.cursor()
 
 
 
         cursor.execute("""
         UPDATE impostazioni
+
         SET vacanza=0
+
         WHERE id=1
+
         """)
 
 
@@ -577,7 +617,9 @@ if bot:
 
             message.chat.id,
 
-            "💈 No-Position Barber riaperto!"
+            "💈 NO-POSITION BARBER\n\n"
+            "✅ Barberia riaperta.\n"
+            "Prenotazioni nuovamente attive."
 
         )
 
@@ -587,15 +629,31 @@ if bot:
 
 
 
-    @bot.message_handler(commands=["oggi"])
-    def oggi(message):
-
-        data=datetime.now().strftime("%Y-%m-%d")
+    @bot.message_handler(commands=["stato"])
+    def comando_stato(message):
 
 
-        invia_giorno(
-            message,
-            data
+        if controllo_vacanza():
+
+
+            stato = "🏖 In vacanza"
+
+
+        else:
+
+
+            stato = "💈 Aperto"
+
+
+
+
+        bot.send_message(
+
+            message.chat.id,
+
+            "NO-POSITION BARBER\n\n"
+            f"Stato: {stato}"
+
         )
 
 
@@ -603,81 +661,120 @@ if bot:
 
 
 
-    @bot.message_handler(commands=["domani"])
-    def domani(message):
 
-        data=(datetime.now()+timedelta(days=1)).strftime("%Y-%m-%d")
+    @bot.message_handler(commands=["calendar"])
+    def comando_calendar(message):
 
 
-        invia_giorno(
-            message,
-            data
-        )
+        oggi = datetime.now().date()
 
+
+        fine = oggi + timedelta(days=7)
 
 
 
+        conn = connessione()
+
+        cursor = conn.cursor()
 
 
 
+        cursor.execute("""
+        SELECT nome, servizio, data, ora, luogo, via, numero, paese
 
-def invia_giorno(message,data):
+        FROM prenotazioni
 
+        ORDER BY data, ora
 
-    conn=sqlite3.connect(
-        "prenotazioni.db"
-    )
-
-    cursor=conn.cursor()
-
-
-
-    cursor.execute("""
-    SELECT nome,servizio,ora
-    FROM prenotazioni
-    WHERE data=?
-    ORDER BY ora
-    """,
-    (data,))
+        """)
 
 
 
-    lista=cursor.fetchall()
-
-
-    conn.close()
+        prenotazioni = cursor.fetchall()
 
 
 
-    testo=f"📅 {data}\n\n"
+        conn.close()
 
 
 
-    if not lista:
-
-        testo+="Nessuna prenotazione"
+        testo = "📅 CALENDARIO SETTIMANA\n\n"
 
 
-    else:
+
+        trovato = False
 
 
-        for p in lista:
+
+        for p in prenotazioni:
 
 
-            testo+=f"""
+            try:
 
-⏰ {p[2]}
+
+                giorno = datetime.strptime(
+
+                    p[2],
+
+                    "%Y-%m-%d"
+
+                ).date()
+
+
+
+                if oggi <= giorno <= fine:
+
+
+
+                    trovato = True
+
+
+
+                    testo += f"""
+📅 {p[2]}
+⏰ {p[3]}
 👤 {p[0]}
 ✂️ {p[1]}
+📍 {p[4]}
+
+"""
+
+
+                    if p[4] == "domicilio":
+
+
+                        testo += f"""
+🏠 {p[5]} {p[6]}
+{p[7]}
 
 """
 
 
 
-    bot.send_message(
-        message.chat.id,
-        testo
-    )
+            except:
+
+
+                pass
+
+
+
+
+
+        if not trovato:
+
+
+            testo += "Nessuna prenotazione questa settimana"
+
+
+
+        bot.send_message(
+
+            message.chat.id,
+
+            testo
+
+        )
+
 
 
 
@@ -687,23 +784,54 @@ def invia_giorno(message,data):
 
 
 # =========================
-# AVVIO
+# AVVIO BOT
 # =========================
+
+
+def avvia_bot():
+
+
+    if bot:
+
+
+        print(
+            "🤖 Telegram Bot avviato"
+        )
+
+
+        bot.infinity_polling()
+
+
+
 
 
 if bot:
 
 
-    threading.Thread(
-        target=bot.infinity_polling,
+    thread = threading.Thread(
+
+        target=avvia_bot,
+
         daemon=True
-    ).start()
+
+    )
+
+
+    thread.start()
 
 
 
 
 
-if __name__=="__main__":
+
+
+
+# =========================
+# AVVIO SERVER
+# =========================
+
+
+if __name__ == "__main__":
 
 
     print(
@@ -711,11 +839,16 @@ if __name__=="__main__":
     )
 
 
-    port=int(
+    porta = int(
+
         os.environ.get(
+
             "PORT",
+
             5000
+
         )
+
     )
 
 
@@ -723,6 +856,6 @@ if __name__=="__main__":
 
         host="0.0.0.0",
 
-        port=port
+        port=porta
 
     )
